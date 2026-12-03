@@ -420,6 +420,16 @@ test("footer follows the active pane and reports file facts and scroll position"
     expect(hints).toContain("Enter open");
   }));
 
+test("the file list's key hints name y as copy path", () =>
+  withDirectory(async (directory) => {
+    await writeFile(join(directory, "a.txt"), "hello\n");
+    await using setup = await createTestRenderer({ width: 120, height: 16 });
+    await using app = new ScouterApp(setup.renderer);
+    await app.open(directory);
+    await setup.renderOnce();
+    expect(footerRows(setup)[1]).toContain("y copy path");
+  }));
+
 test("footer shows errors without losing the open file, and drops facts before the path on narrow terminals", () =>
   withDirectory(async (directory) => {
     await writeFile(join(directory, "note.txt"), "hello\n");
