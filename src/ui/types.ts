@@ -40,6 +40,7 @@ export interface DocumentInfo {
   image?: { width: number; height: number; format: string };
   binary?: { size: string };
   truncated?: boolean;
+  editable?: boolean;
 }
 
 export interface DiffInfo {

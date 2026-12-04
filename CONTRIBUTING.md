@@ -4,7 +4,7 @@ Scouter is small on purpose: a read-only terminal file viewer with a git diff sc
 
 ## Before you start
 
-Read [0001-read-only-and-minimal](docs/decision/0001-read-only-and-minimal.md). No editing, modes, plugins, settings or config files; no new dependency without a strong reason; prefer deleting code to adding an option. A feature that needs one of those is usually a no.
+Read [0001-read-only-and-minimal](docs/decision/0001-read-only-and-minimal.md). No editing, modes, plugins, settings or config files; no new dependency without a strong reason; prefer deleting code to adding an option. A feature that needs one of those is usually a no. The two amendments so far are 0033 (copying out) and 0040 (`i` hands an `.env` file to the user's `$EDITOR`).
 
 Open an issue before a large change, so the answer does not come after you wrote it.
 
@@ -36,7 +36,7 @@ A new behavior gets a test, using real temporary git repositories and OpenTUI's 
 
 ## Never break these
 
-- **Read-only.** Nothing writes to a viewed file or repository, and git never runs against the real index: it gets a private copy (`GIT_INDEX_FILE`) with `--no-ext-diff --no-textconv`, `core.fsmonitor=false` and literal pathspecs (0007).
+- **Read-only.** Scouter itself never writes to a viewed file or repository, and git never runs against the real index: it gets a private copy (`GIT_INDEX_FILE`) with `--no-ext-diff --no-textconv`, `core.fsmonitor=false` and literal pathspecs (0007). `i` on an `.env` file runs the user's `$EDITOR` on it (0040); that is the user's own command, not a write by Scouter.
 - **Untrusted folders.** Text from files and patches goes through `displayText` before it is drawn, and the launcher keeps `--config=/dev/null --no-env-file` (0008).
 
 ## Sending a pull request

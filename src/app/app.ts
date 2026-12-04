@@ -9,6 +9,7 @@ import {
 import { stat } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { copiedSummary, copyToClipboard } from "../core/clipboard";
+import { editFile, isEnvFile } from "../core/editor";
 import {
   BinaryFileError,
   describeError,
@@ -20,7 +21,7 @@ import {
   treeRelative,
 } from "../core/files";
 import { boundaryOf, isPlain, isQuit, scrollByKey } from "../core/keys";
-import type { ClipboardWriter, Document, ImageFile } from "../core/types";
+import type { ClipboardWriter, Document, EditorRunner, ImageFile } from "../core/types";
 import { DiffScreen, MIN_SPLIT_COLUMNS } from "../diff/diff-screen";
 import { GitError } from "../diff/git";
 import { GitMarks } from "../diff/marks";
@@ -49,7 +50,11 @@ import { setThemeMode, theme, tintedBackground } from "../ui/theme";
 import type { SystemTheme } from "../ui/types";
 import { diffFooterFor, formatScrollPosition, sidebarHeaderFor, viewerBadgesFor, viewerHeaderFor } from "./chrome";
 import { ReaderPane } from "./reader-pane";
-import type { ScouterAppOptions } from "./types";
+import type { ScouterAppOptions, Shown } from "./types";
+
+function shownPath(shown: Shown): string | undefined {
+  return shown.kind === "text" ? shown.document.path : shown.kind === "image" ? shown.path : undefined;
+}
 
 const DIFF_POLL_MS = 2000;
 const BROWSE_POLL_MS = 2000;
@@ -64,6 +69,7 @@ export class ScouterApp {
   private readonly viewerPanel: BoxRenderable;
   private readonly viewerHeader: PaneHeader;
   private readonly copyWriter: ClipboardWriter;
+  private readonly runEditor: EditorRunner;
   private readonly sidebar: SidebarResizer;
   private readonly readerPane: ReaderPane;
   private readonly footer: Footer;
@@ -92,6 +98,7 @@ export class ScouterApp {
     ["m", () => this.toggleMarkdownSource()],
     ["d", () => void this.toggleDiff()],
     ["y", () => void this.yank()],
+    ["i", () => void this.editEnvFile()],
   ]);
 
   constructor(
@@ -108,6 +115,7 @@ export class ScouterApp {
       minHeight: 0,
     });
     this.copyWriter = options.copy ?? ((text) => copyToClipboard(renderer, text));
+    this.runEditor = options.edit ?? ((path) => editFile(renderer, path));
     this.browserPanel = new BoxRenderable(renderer, {
       id: "browser-panel",
       flexShrink: 0,
@@ -894,13 +902,42 @@ export class ScouterApp {
 
     if (this.list.focused) return this.browser.selected()?.path;
 
-    const shown = this.readerPane.shown;
+    return shownPath(this.readerPane.shown) ?? this.browser.selected()?.path;
+  }
 
-    if (shown.kind === "text") return shown.document.path;
+  private envTarget(): string | undefined {
+    if (this.mode !== "browse") return undefined;
 
-    if (shown.kind === "image") return shown.path;
+    const path = this.list.focused ? this.browser.selected()?.path : shownPath(this.readerPane.shown);
 
-    return this.browser.selected()?.path;
+    return path && isEnvFile(path) ? path : undefined;
+  }
+
+  private async editEnvFile(): Promise<void> {
+    if (this.loading) return this.refuseWhileLoading();
+
+    const path = this.envTarget();
+
+    if (!path) {
+      this.footer.setMessage("i edits .env files; other files stay read-only.");
+      return;
+    }
+
+    this.loading = "open";
+    const result = await this.runEditor(path).finally(() => {
+      this.loading = undefined;
+    });
+
+    if (this.renderer.isDestroyed) return;
+
+    if (!result.ok) {
+      this.footer.setMessage(result.message, true);
+      return;
+    }
+
+    this.footer.clearMessage();
+    await this.refreshBrowse();
+    void this.watcher.refresh({ marksOnly: true });
   }
 
   private async writeClipboard(text: string, summary: string): Promise<boolean> {

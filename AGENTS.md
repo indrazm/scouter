@@ -4,14 +4,14 @@ Scouter is a small, read-only terminal file viewer with a git diff screen (Bun, 
 
 ## Keep it minimal
 
-- No editing, modes, plugins, settings or config files. If a feature needs one, the answer is usually no (0001).
+- No editing, modes, plugins, settings or config files. If a feature needs one, the answer is usually no (0001). The only write path is `i` on an `.env` file, which runs the user's `$EDITOR` (0040); Scouter itself never writes.
 - No new dependency without a strong reason. Versions are pinned exactly; installs use `--frozen-lockfile --ignore-scripts`.
 - Prefer deleting code to adding options.
 - Comment the why, never the what. If a comment only restates the name, type or key, delete it.
 
 ## Never break these
 
-- **Read-only.** Nothing writes to a viewed file or repository. Git runs on a private copy of the index with `--no-ext-diff --no-textconv`, `core.fsmonitor=false` and literal pathspecs (0007). Do not run git against the real index.
+- **Read-only.** Scouter itself never writes to a viewed file or repository; `i` hands an `.env` file to the user's `$EDITOR` (0040) and nothing else may write. Git runs on a private copy of the index with `--no-ext-diff --no-textconv`, `core.fsmonitor=false` and literal pathspecs (0007). Do not run git against the real index.
 - **Untrusted folders.** Text from files and patches goes through `displayText` before it is drawn. The installed launcher keeps `--config=/dev/null --no-env-file` (0008).
 - **Installer safety.** `install.sh` only touches what carries its markers (`.scouter-installer`, `# scouter-launcher`). It never edits shell configuration. Keep `main "$@"; exit $?` on one line.
 - **No focus change on click** in the file or change list. It makes both pane borders flash (0003). The active pane is marked by an indigo border, never by dimming (0021).

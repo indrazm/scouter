@@ -1,5 +1,12 @@
 export type ClipboardWriter = (text: string) => Promise<boolean> | boolean;
 
+export interface EditorResult {
+  readonly ok: boolean;
+  readonly message: string;
+}
+
+export type EditorRunner = (path: string) => Promise<EditorResult>;
+
 export type KeyRow = [keys: string, action: string];
 
 export interface DirectoryEntry {

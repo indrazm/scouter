@@ -26,6 +26,7 @@ export const keySections: [title: string, rows: KeyRow[]][] = [
       ["zz", "centre the match, or the middle line"],
       ["w", "wrap long lines"],
       ["m", "Markdown: rendered / source"],
+      ["i", "edit an .env file in $EDITOR"],
     ],
   ],
   [

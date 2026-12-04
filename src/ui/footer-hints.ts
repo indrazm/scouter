@@ -64,6 +64,7 @@ export function hintsFor(
   scope: DiffScope,
   rendered?: boolean,
   image = false,
+  editable = false,
 ): Hint[] {
   const pan: Hint[] = wrap ? [] : [["h l", "pan"]];
 
@@ -144,7 +145,11 @@ export function hintsFor(
 
   if (!rendered) hints.push(["/", "search"]);
 
-  hints.push(["y", "copy"], ["d", "changes"], ["^o alt+i", "jump"]);
+  hints.push(["y", "copy"]);
+
+  if (editable) hints.push(["i", "edit"]);
+
+  hints.push(["d", "changes"], ["^o alt+i", "jump"]);
 
   if (!rendered) hints.push(["w", "wrap"]);
 
