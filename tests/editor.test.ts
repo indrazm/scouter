@@ -7,7 +7,7 @@ import type { EditorResult } from "../src/core/types";
 import { waitForFrame, waitForText, withDirectory } from "./fixtures";
 
 interface FakeEditor {
-  readonly calls: string[];
+  readonly edits: string[];
   readonly run: (path: string) => Promise<EditorResult>;
 }
 
@@ -15,12 +15,12 @@ function fakeEditor(
   onEdit?: (path: string) => Promise<void>,
   result: EditorResult = { ok: true, message: "" },
 ): FakeEditor {
-  const calls: string[] = [];
+  const edits: string[] = [];
   return {
-    calls,
+    edits,
     run: async (path) => {
-      calls.push(path);
       await onEdit?.(path);
+      edits.push(path);
       return result;
     },
   };
@@ -49,7 +49,7 @@ test("i hands an open .env file to the editor and shows the saved file afterward
     setup.mockInput.pressKey("i");
     await waitForText(setup, "1  TOKEN=new");
 
-    expect(editor.calls).toEqual([path]);
+    expect(editor.edits).toEqual([path]);
     expect(await readFile(path, "utf8")).toBe("TOKEN=new\n");
   }));
 
@@ -68,10 +68,10 @@ test("i hands the highlighted .env file to the editor from the file list", () =>
     expect(setup.renderer.currentFocusedRenderable?.id).toBe("browser");
 
     setup.mockInput.pressKey("i");
-    await waitForFrame(setup, () => editor.calls.length === 1, "the editor to be called");
+    await waitForFrame(setup, () => editor.edits.length === 1, "the editor to write the file");
     await setup.renderOnce();
 
-    expect(editor.calls).toEqual([path]);
+    expect(editor.edits).toEqual([path]);
     expect(await readFile(path, "utf8")).toBe("HOST=example.com\n");
     expect(await readFile(join(directory, "notes.txt"), "utf8")).toBe("plain\n");
     expect(setup.captureCharFrame()).toContain(".env.local");
@@ -91,7 +91,7 @@ test("i never hands other files to the editor", () =>
     setup.mockInput.pressKey("i");
     await waitForText(setup, "other files stay read-only");
 
-    expect(editor.calls).toEqual([]);
+    expect(editor.edits).toEqual([]);
     expect(await readFile(path, "utf8")).toBe("key: value\n");
   }));
 
@@ -108,6 +108,7 @@ test("a failing editor is reported and leaves the open file as it was", () =>
     setup.mockInput.pressKey("i");
     await waitForText(setup, "vi exited with code 1.");
 
+    expect(editor.edits).toEqual([path]);
     expect(setup.captureCharFrame()).toContain("1  TOKEN=old");
     expect(await readFile(path, "utf8")).toBe("TOKEN=old\n");
   }));
