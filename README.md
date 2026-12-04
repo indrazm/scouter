@@ -17,7 +17,7 @@ Needs [Bun](https://bun.sh) 1.4.4+ and git.
 - **Feedback for your agent.** Click or drag line numbers in the diff and write a comment; press `e` (or click the comment count) to review them on the comments board—jump back, edit, delete, discard all, or copy them with their quoted code ready to paste into an agent. Comments stay in memory and are never written to disk.
 - **Stays current.** Commit or save in your editor and the file list, its change marks and the open file update themselves.
 - **Find anything.** Press `/` on the file list to find a file by name, then `Tab` to search the text inside every file, with the reader previewing the highlighted result. On an open file, `/` searches that file. Every match is highlighted.
-- **Read-only and safe.** It can't edit anything, never touches your git repository, and never runs code from the folder you open.
+- **Read-only and safe.** It never writes to your files itself, never touches your git repository, and never runs code from the folder you open. The one exception is a shortcut: `i` on an `.env` file opens it in your `$EDITOR`.
 - **Quiet and fast.** No config. Vim-style keys, mouse optional. The active pane is framed in indigo, and the colours follow your terminal between light and dark.
 
 ![Scouter showing git changes and inline diffs](docs/screenshot-diff.webp)
@@ -42,6 +42,7 @@ Needs [Bun](https://bun.sh) 1.4.4+ and git.
 | `e`              | Review, copy or discard comments       |
 | `o`              | Open the changed file at the hunk      |
 | `m`              | Markdown: rendered / source            |
+| `i`              | Edit an .env file in $EDITOR           |
 | `w`              | Wrap long lines                        |
 | `{` `}`          | Previous / next paragraph              |
 | `zz`             | Centre the match                       |

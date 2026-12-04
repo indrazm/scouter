@@ -548,6 +548,15 @@ test("marks each change as staged, partly staged, not staged, or untracked in th
     await setup.renderOnce();
     setup.mockInput.pressKey("d");
     await waitForText(setup, "4 files");
+    await waitForFrame(
+      setup,
+      (frame) =>
+        /M ● +staged\.txt/.test(frame) &&
+        /M ◐ +partly\.txt/.test(frame) &&
+        /M ○ +loose\.txt/.test(frame) &&
+        /\? +new\.txt/.test(frame),
+      "the staged, partly staged, unstaged and untracked marks",
+    );
     const frame = setup.captureCharFrame();
     expect(frame).toMatch(/M ● +staged\.txt/);
     expect(frame).toMatch(/M ◐ +partly\.txt/);

@@ -1,6 +1,7 @@
 import { BoxRenderable, ScrollBoxRenderable, type CliRenderer, type SyntaxStyle } from "@opentui/core";
 import { basename } from "node:path";
 import { displayLabel, fileStamp, readDocument } from "../core/files";
+import { isEnvFile } from "../core/editor";
 import type { Document, ImageFile } from "../core/types";
 import type { TreeEntry } from "../explorer/types";
 import { HitPreview } from "../find/preview";
@@ -132,6 +133,7 @@ export class ReaderPane {
       language: language ?? "plain text",
       rendered: this.codeView.isMarkdown ? this.codeView.previewing : undefined,
       truncated: document.truncated ? true : undefined,
+      editable: isEnvFile(document.path),
     };
   }
 

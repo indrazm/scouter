@@ -1,10 +1,11 @@
-import type { ClipboardWriter, Document } from "../core/types";
+import type { ClipboardWriter, Document, EditorRunner } from "../core/types";
 
 export interface ScouterAppOptions {
   diffPollMs?: number;
   browsePollMs?: number;
   imageProtocol?: "auto" | "kitty" | "sixel" | "blocks";
   copy?: ClipboardWriter;
+  edit?: EditorRunner;
 }
 
 export type Shown =

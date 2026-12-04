@@ -350,6 +350,7 @@ export class Footer {
           this.diff?.scope ?? "all",
           this.document?.rendered,
           this.document?.image !== undefined,
+          this.document?.editable === true,
         );
     const tail = fitHintList(
       hints.filter(([key]) => key === "q"),
