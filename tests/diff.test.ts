@@ -120,6 +120,7 @@ test("shows every changed file's diff stacked by default, and returns to the fil
     expect(everything).not.toContain("body");
     expect(headerRow(setup)).toContain("all files");
     expect(footer(setup).hints).toContain("Enter view");
+    expect(footer(setup).hints).toContain("y copy path");
     expect(footer(setup).hints).toContain("a one file");
     await waitForText(setup, "3 files");
     expect(footer(setup).status).toContain("4 hunks");
