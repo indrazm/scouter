@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { BoxRenderable, CodeRenderable, RGBA, ScrollBoxRenderable } from "@opentui/core";
+import { BoxRenderable, CodeRenderable, ImageRenderable, RGBA, ScrollBoxRenderable } from "@opentui/core";
 import { createTestRenderer } from "@opentui/core/testing";
 import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -10,6 +10,7 @@ import {
   borderColorOf,
   createRepository,
   markedWords,
+  paintedPng,
   solidPng,
   waitForFrame,
   waitForText,
@@ -571,6 +572,63 @@ test("shows a picture in the reader with its size and format, and returns to tex
     await app.open(join(directory, "plain.txt"));
     await waitForText(setup, "1  after the picture");
     expect(setup.captureCharFrame()).not.toContain("32×16");
+  }));
+
+function isNear(actual: number[], [red, green, blue]: [number, number, number]): boolean {
+  const [r = 0, g = 0, b = 0] = actual;
+  return Math.abs(r - red) < 40 && Math.abs(g - green) < 40 && Math.abs(b - blue) < 40;
+}
+
+async function wheel(
+  setup: Awaited<ReturnType<typeof createTestRenderer>>,
+  x: number,
+  y: number,
+  direction: "up" | "down",
+  ticks: number,
+): Promise<void> {
+  for (let tick = 0; tick < ticks; tick += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- each tick zooms from where the previous one left off
+    await setup.mockMouse.scroll(x, y, direction);
+  }
+}
+
+test("the wheel zooms a picture towards the pointer, a drag pans it, and it zooms back out to fit", () =>
+  withDirectory(async (directory) => {
+    const red: [number, number, number] = [220, 30, 30];
+    const green: [number, number, number] = [30, 200, 30];
+    await writeFile(
+      join(directory, "halves.png"),
+      paintedPng(64, 32, (x) => (x < 32 ? red : green)),
+    );
+    await using setup = await createTestRenderer({ width: 100, height: 24 });
+    await using app = new ScouterApp(setup.renderer, { imageProtocol: "blocks" });
+    const shows = (colour: [number, number, number]) =>
+      setup
+        .captureSpans()
+        .lines.flatMap((line) => line.spans)
+        .some((span) => isNear(span.fg.toInts(), colour) || isNear(span.bg.toInts(), colour));
+
+    await app.open(join(directory, "halves.png"));
+    const image = setup.renderer.root.findDescendantById("document-image") as ImageRenderable;
+    await image.loadPromise;
+    await waitForText(setup, "Fit");
+    expect(shows(red) && shows(green)).toBe(true);
+
+    const fitted = image.getFittedSize(image.width, image.height);
+    const right = image.x + Math.floor((image.width - fitted.width) / 2) + fitted.width - 1;
+    const middle = image.y + Math.floor(image.height / 2);
+    await wheel(setup, right, middle, "up", 6);
+    await waitForText(setup, "3.8×");
+    expect(shows(red)).toBe(false);
+    expect(shows(green)).toBe(true);
+
+    await setup.mockMouse.drag(image.x + 1, middle, image.x + image.width - 2, middle);
+    await waitForFrame(setup, () => shows(red), "the left half dragged into view");
+    expect(setup.captureCharFrame()).toContain("3.8×");
+
+    await wheel(setup, right, middle, "down", 6);
+    await waitForText(setup, "Fit");
+    expect(shows(red) && shows(green)).toBe(true);
   }));
 
 test("space, Page Down and b page through the reader and back again", () =>

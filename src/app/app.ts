@@ -34,7 +34,7 @@ import type { RefreshOptions, RowStyle, TreeEntry } from "../explorer/types";
 import { FileFinder } from "../find/file-finder";
 import { languageFor } from "../reader/code-view";
 import { DocumentSearch } from "../reader/document-search";
-import { describeImage } from "../reader/image-view";
+import { describeImage, formatZoom } from "../reader/image-view";
 import { JumpHistory } from "../reader/jump-history";
 import { ReaderMotion } from "../reader/reader-motion";
 import type { ImageDetails } from "../reader/types";
@@ -705,6 +705,13 @@ export class ScouterApp {
 
   private updatePosition(): void {
     if (!this.readerReady) return;
+
+    const zoom = this.mode === "browse" ? this.readerPane.imageZoom : undefined;
+
+    if (zoom !== undefined) {
+      this.footer.setPosition(formatZoom(zoom));
+      return;
+    }
 
     this.footer.setPosition(
       formatScrollPosition(this.reader.scrollHeight, this.reader.viewport.height, this.reader.scrollTop),

@@ -51,7 +51,7 @@ export class ReaderPane {
     this.welcome = createWelcome(renderer);
     this.binaryView = new BinaryView(renderer);
     this.codeView = new CodeView(renderer, { onLayout: () => options.onPositionChange() });
-    this.imageView = new ImageView(renderer, options.imageProtocol);
+    this.imageView = new ImageView(renderer, options.imageProtocol, () => options.onPositionChange());
     this.preview = new HitPreview(renderer, this.codeView.syntax);
     this.codeView.mount(this.viewer);
     this.imageView.mount(this.viewer);
@@ -79,6 +79,10 @@ export class ReaderPane {
 
   get hasDocument(): boolean {
     return this.current.kind === "text" || this.current.kind === "image";
+  }
+
+  get imageZoom(): number | undefined {
+    return this.current.kind === "image" ? this.imageView.zoom : undefined;
   }
 
   get isBinary(): boolean {

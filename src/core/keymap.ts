@@ -60,7 +60,8 @@ export const mouseRows: KeyRow[] = [
   ["Left click", "open a file or toggle a folder"],
   ["Click/drag #", "comment on a diff line or range (empty removes)"],
   ["Drag text", "select and copy to clipboard"],
-  ["Wheel", "scroll the pane under the pointer"],
+  ["Wheel", "scroll the pane under the pointer, or zoom a picture"],
+  ["Drag picture", "move around a zoomed picture"],
   ["Drag edge", "resize the list"],
 ];
 

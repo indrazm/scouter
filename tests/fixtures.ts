@@ -140,16 +140,26 @@ function pngChunk(type: string, data: Uint8Array): Buffer {
   return Buffer.concat([length, body, crc]);
 }
 
-export function solidPng(width: number, height: number, [red, green, blue]: [number, number, number]): Uint8Array {
+export function solidPng(width: number, height: number, colour: [number, number, number]): Uint8Array {
+  return paintedPng(width, height, () => colour);
+}
+
+export function paintedPng(
+  width: number,
+  height: number,
+  colourAt: (x: number, y: number) => [number, number, number],
+): Uint8Array {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
   header.set([8, 2, 0, 0, 0], 8);
-  const row = Buffer.concat([
-    Buffer.from([0]),
-    Buffer.from(Array.from({ length: width }, () => [red, green, blue]).flat()),
-  ]);
-  const pixels = zlib.deflateSync(Buffer.concat(Array.from({ length: height }, () => row)));
+  const rows = Array.from({ length: height }, (_row, y) =>
+    Buffer.concat([
+      Buffer.from([0]),
+      Buffer.from(Array.from({ length: width }, (_column, x) => colourAt(x, y)).flat()),
+    ]),
+  );
+  const pixels = zlib.deflateSync(Buffer.concat(rows));
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     pngChunk("IHDR", header),

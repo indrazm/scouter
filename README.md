@@ -1,6 +1,6 @@
 # Scouter
 
-A read-only terminal file viewer with built-in git changes. Browse a folder, read any file with syntax highlighting (Markdown shows rendered, images show as pictures), and press `d` to see every change in your working tree on one page.
+A read-only terminal file viewer with built-in git changes. Browse a folder, read any file with syntax highlighting (Markdown shows rendered, images show as pictures you can zoom with the wheel and drag around), and press `d` to see every change in your working tree on one page.
 
 ![Scouter browsing a repository and reading a TypeScript file](docs/screenshot-reader.webp)
 

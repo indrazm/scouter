@@ -110,6 +110,7 @@ export function hintsFor(
   if (image && focus !== "files") {
     return [
       ["Tab", "files"],
+      ["Wheel", "zoom"],
       ["d", "changes"],
       ["q", "quit"],
     ];

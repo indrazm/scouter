@@ -14,5 +14,5 @@ The file has to be a regular file of at most 10 MiB, and its header is decoded b
 
 - How sharp the picture is depends on the terminal. With Kitty or Sixel support it is a real image; otherwise it is coarse blocks.
 - The picture is decoded by OpenTUI's native code, from a file that may be untrusted. The size limit and the header check reduce the exposure but do not remove it.
-- No zoom, scroll, crop or animation. Other binary files, including SVG, are still refused.
+- No scroll, crop or animation. Zoom came later (0041). Other binary files, including SVG, are still refused.
 - The diff screen is unchanged: a changed image there is still a binary file with a note.
