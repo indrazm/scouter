@@ -1,5 +1,7 @@
 # 0005: The diff screen shows all files, stacked
 
+The binary-image exception below was amended by [0042](0042-show-working-tree-images-in-diffs.md).
+
 ## Context
 
 The diff screen first showed one file at a time. For reviewing before a commit, you want the whole change at once.

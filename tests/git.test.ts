@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
 import { chmod, rename, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { crc32 } from "node:zlib";
 import { GitError, changesStamp, closeRepository, listChanges, listMarks, openRepository } from "../src/diff/git";
 import { readAllPatches, readPatch } from "../src/diff/patch";
 import type { Change } from "../src/diff/types";
-import { createRepository as repository, git, withDirectory } from "./fixtures";
+import { createRepository as repository, git, solidPng, withDirectory } from "./fixtures";
 
 const byPath = (changes: Change[], path: string): Change => {
   const change = changes.find((candidate) => candidate.path === path);
@@ -13,6 +14,34 @@ const byPath = (changes: Change[], path: string): Change => {
 
   return change;
 };
+
+test("deleted images stay notices and stacked image bytes obey the budget without limiting single-file previews", () =>
+  withDirectory(async (directory) => {
+    await repository(directory, { "gone.png": "old image\n" });
+    await rm(join(directory, "gone.png"));
+    const png = solidPng(32, 16, [220, 30, 30]);
+    const padding = Buffer.concat([Buffer.from("tEXtpadding\0"), Buffer.alloc(4 * 1024 * 1024, 65)]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(padding.length - 4);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(padding));
+    const bytes = Buffer.concat([png.subarray(0, 33), length, padding, crc, png.subarray(33)]);
+    await writeFile(join(directory, "large.png"), bytes);
+    const repo = await openRepository(directory);
+    try {
+      const { changes } = await listChanges(repo);
+      const all = await readAllPatches(repo, changes);
+      expect(all.map(({ patch }) => patch.kind)).toEqual(["notice", "notice"]);
+      const single = await readPatch(repo, byPath(changes, "large.png"));
+      expect(single.kind).toBe("image");
+
+      if (single.kind === "image") expect(single.bytes).toEqual(bytes);
+
+      expect((await readPatch(repo, byPath(changes, "gone.png"))).kind).toBe("notice");
+    } finally {
+      await closeRepository(repo);
+    }
+  }));
 
 test("explains when a directory is not inside a git repository", () =>
   withDirectory(async (directory) => {

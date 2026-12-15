@@ -40,7 +40,7 @@ export const keySections: [title: string, rows: KeyRow[]][] = [
       ["c", "collapse / expand file diff"],
       ["x", "more / normal context lines"],
       ["r", "reload"],
-      ["o", "open the file at the current hunk"],
+      ["o", "open changed text or image in the reader"],
     ],
   ],
   [

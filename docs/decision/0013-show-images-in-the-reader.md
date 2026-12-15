@@ -1,5 +1,7 @@
 # 0013: Show images in the reader
 
+The diff-screen exception below was amended by [0042](0042-show-working-tree-images-in-diffs.md).
+
 ## Context
 
 Opening a picture used to fail with "Binary files are not supported." OpenTUI Core already has `ImageRenderable`, which draws with the terminal's own graphics (Kitty or Sixel) and falls back to character blocks anywhere else, so it needs no new dependency.

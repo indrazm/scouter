@@ -27,6 +27,7 @@ const MAX_POLL_MS = 30_000;
 
 interface DiffScreenOptions {
   syntax: { style: SyntaxStyle; client: TreeSitterClient };
+  imageProtocol?: "auto" | "kitty" | "sixel" | "blocks";
   comments: ReviewComments;
   onChange: () => void;
   onComment: (target: CommentTarget | undefined) => void;
@@ -65,7 +66,7 @@ function contentKey(files: FilePatch[]): string {
         change.added,
         change.removed,
         change.binary,
-        patch.kind === "text" ? patch.text : patch.message,
+        patch.kind === "text" ? patch.text : patch.kind === "image" ? patch.key : patch.message,
       ].join("\0"),
     )
     .join("\u0001");
@@ -119,6 +120,7 @@ export class DiffScreen {
     });
     this.blocks = new DiffBlocks(context, {
       syntax: options.syntax,
+      imageProtocol: options.imageProtocol,
       comments: options.comments,
       isOutdated: (target) => this.isOutdated(target),
       onToggleCollapse: (path) => this.toggleCollapse(path),

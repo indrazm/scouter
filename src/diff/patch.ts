@@ -1,4 +1,6 @@
-import { displayText, readDocument } from "../core/files";
+import { join } from "node:path";
+import { describeError, displayText, isImagePath, readDocument, readImage } from "../core/files";
+import { describeImage } from "../reader/image-view";
 import { diffOptions, exclusive, runGit } from "./git";
 import type { Change, FilePatch, Patch, Repository } from "./types";
 
@@ -11,6 +13,8 @@ const tooLarge: Patch = { kind: "notice", message: "This diff is too large to di
 const notShown: Patch = { kind: "notice", message: "Too much to show at once. Press a to view this file alone." };
 
 export async function readPatch(repository: Repository, change: Change, contextLines = 3): Promise<Patch> {
+  if (isImagePath(change.path)) return imagePatch(repository, change);
+
   if (change.binary) return binaryNotice;
 
   if (change.kind === "untracked") return untrackedPatch(repository, change);
@@ -41,7 +45,9 @@ export async function readAllPatches(
 
   let budget = ALL_LIMIT_BYTES;
   const untrackedPatches = new Map<string, Patch>();
-  const untrackedChanges = changes.filter((change) => change.kind === "untracked" && !change.binary);
+  const untrackedChanges = changes.filter(
+    (change) => change.kind === "untracked" && !change.binary && !isImagePath(change.path),
+  );
   for (let start = 0; start < untrackedChanges.length && budget > 0; start += UNTRACKED_BATCH) {
     const batch = untrackedChanges.slice(start, start + UNTRACKED_BATCH);
     // oxlint-disable-next-line no-await-in-loop
@@ -63,11 +69,15 @@ export async function readAllPatches(
 
   const result: FilePatch[] = [];
   for (const change of changes) {
-    result.push({
-      change,
-      // oxlint-disable-next-line no-await-in-loop
-      patch: await patchFor(repository, change, chunks, untrackedPatches, cut, contextLines),
-    });
+    // oxlint-disable-next-line no-await-in-loop -- keep image reads sequential to bound peak memory
+    let patch = await patchFor(repository, change, chunks, untrackedPatches, cut, contextLines, budget);
+
+    if (patch.kind === "image") {
+      if (patch.bytes.length > budget) patch = notShown;
+      else budget -= patch.bytes.length;
+    }
+
+    result.push({ change, patch });
   }
   return result;
 }
@@ -93,7 +103,12 @@ async function patchFor(
   untrackedPatches: Map<string, Patch>,
   cut: boolean,
   contextLines: number,
+  budget: number,
 ): Promise<Patch> {
+  if (isImagePath(change.path)) {
+    return budget <= 0 && change.kind !== "deleted" ? notShown : imagePatch(repository, change);
+  }
+
   if (change.binary) return binaryNotice;
 
   if (change.kind === "untracked") return untrackedPatches.get(change.path) ?? notShown;
@@ -103,6 +118,18 @@ async function patchFor(
   if (chunk !== undefined) return toPatch(change, chunk);
 
   return cut ? notShown : readPatch(repository, change, contextLines);
+}
+
+async function imagePatch(repository: Repository, change: Change): Promise<Patch> {
+  if (change.kind === "deleted") return { kind: "notice", message: "Deleted image: no working-tree preview." };
+
+  try {
+    const { bytes } = await readImage(join(repository.root, change.path));
+    describeImage(bytes);
+    return { kind: "image", bytes, key: new Bun.CryptoHasher("sha256").update(bytes).digest("hex") };
+  } catch (error) {
+    return { kind: "notice", message: describeError(error) };
+  }
 }
 
 function splitPatch(text: string, cut: boolean): Map<string, string> {

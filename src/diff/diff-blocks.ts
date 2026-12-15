@@ -1,6 +1,7 @@
 import {
   BoxRenderable,
   DiffRenderable,
+  ImageRenderable,
   MouseButton,
   ScrollBoxRenderable,
   TextRenderable,
@@ -29,6 +30,7 @@ const GUTTER_PADDING = 4;
 
 interface DiffBlocksOptions {
   syntax: { style: SyntaxStyle; client: TreeSitterClient };
+  imageProtocol?: "auto" | "kitty" | "sixel" | "blocks";
   comments: ReviewComments;
   isOutdated: (target: CommentTarget) => boolean;
   onToggleCollapse: (path: string) => void;
@@ -46,7 +48,7 @@ interface Block {
   header: BoxRenderable;
   headerTitle: TextRenderable;
   headerCounts: TextRenderable;
-  content: DiffRenderable | TextRenderable;
+  content: DiffRenderable | TextRenderable | ImageRenderable;
   diff?: DiffRenderable;
 }
 
@@ -122,6 +124,8 @@ function statBarSegments(change: Change): Segment[] {
 function patchEqual(left: Patch, right: Patch): boolean {
   if (left.kind !== right.kind) return false;
 
+  if (left.kind === "image" && right.kind === "image") return left.key === right.key;
+
   return left.kind === "text" && right.kind === "text"
     ? left.text === right.text
     : left.kind === "notice" && right.kind === "notice" && left.message === right.message;
@@ -183,6 +187,7 @@ export class DiffBlocks {
       renderAfter: paintScrollbar,
       horizontalScrollbarOptions: { visible: false },
       verticalScrollbarOptions: { onChange: () => this.options.onLayout() },
+      onSizeChange: () => this.resizeImages(),
     });
     this.stack = new BoxRenderable(context, {
       id: "diff-stack",
@@ -347,7 +352,7 @@ export class DiffBlocks {
 
           block.content.destroyRecursively();
           const diff = patch.kind === "text" ? this.createDiff(change, patch.text, minDigits) : undefined;
-          const content = diff ?? this.createNote(patch);
+          const content = diff ?? this.createPreview(change, patch);
           content.visible = !this.collapsed.has(change.path);
           block.root.add(content);
           block.patch = patch;
@@ -589,7 +594,7 @@ export class DiffBlocks {
     const { header, headerTitle, headerCounts } = this.createHeader(change, index, activePath);
     root.add(header);
     const diff = patch.kind === "text" ? this.createDiff(change, patch.text, minDigits) : undefined;
-    const content = diff ?? this.createNote(patch);
+    const content = diff ?? this.createPreview(change, patch);
     content.visible = !this.collapsed.has(change.path);
     root.add(content);
     const block: Block = {
@@ -802,7 +807,19 @@ export class DiffBlocks {
     if (target) this.options.onComment(target);
   }
 
-  private createNote(patch: Patch): TextRenderable {
+  private createPreview(change: Change, patch: Patch): TextRenderable | ImageRenderable {
+    if (patch.kind === "image") {
+      return new ImageRenderable(this.context, {
+        id: `diff-image-${change.path}`,
+        source: patch.bytes,
+        width: Math.max(1, this.scroller.viewport.width - 1),
+        height: Math.max(1, this.scroller.viewport.height - 2),
+        flexShrink: 0,
+        fit: "fit",
+        protocol: this.options.imageProtocol ?? "auto",
+      });
+    }
+
     return new TextRenderable(this.context, {
       height: 1,
       paddingLeft: 2,
@@ -811,6 +828,15 @@ export class DiffBlocks {
       selectable: false,
       content: styled([{ text: patch.kind === "notice" ? patch.message : "", fg: theme.muted }]),
     });
+  }
+
+  private resizeImages(): void {
+    for (const block of this.blocks) {
+      if (block.content instanceof ImageRenderable) {
+        block.content.width = Math.max(1, this.scroller.viewport.width - 1);
+        block.content.height = Math.max(1, this.scroller.viewport.height - 2);
+      }
+    }
   }
 
   private applyWrap(): void {

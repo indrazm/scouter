@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import { ScrollBoxRenderable } from "@opentui/core";
+import { ImageRenderable, ScrollBoxRenderable } from "@opentui/core";
 import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testing";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ScouterApp } from "../src/app/app";
 import { ChangeList } from "../src/diff/changes";
-import { createRepository, git, waitForFrame, waitForText, watchBorder, withDirectory } from "./fixtures";
+import { createRepository, git, solidPng, waitForFrame, waitForText, watchBorder, withDirectory } from "./fixtures";
 
 const numbered = (count: number, replace: Record<number, string> = {}): string =>
   `${Array.from({ length: count }, (_, index) => replace[index + 1] ?? `line ${index + 1}`).join("\n")}\n`;
@@ -311,6 +311,70 @@ test("r reloads the changes without leaving the diff screen", () =>
     expect(footer(setup).status).toContain("CHANGES");
     expect(footer(setup).status).not.toContain("Loading");
   }));
+
+test.each(["modified", "untracked"] as const)(
+  "previews a %s image in stacked and single-file diffs and refreshes its pixels",
+  (kind) =>
+    withDirectory(async (directory) => {
+      await createRepository(directory, { "plain.txt": "unchanged\n" });
+      const path = join(directory, "picture.png");
+
+      if (kind === "modified") {
+        await writeFile(path, solidPng(32, 16, [30, 30, 220]));
+        git(directory, "add", "picture.png");
+        git(directory, "commit", "--quiet", "-m", "picture");
+      }
+
+      await writeFile(path, solidPng(32, 16, [220, 30, 30]));
+      await using setup = await createTestRenderer({ width: 100, height: 24 });
+      await using app = new ScouterApp(setup.renderer, { imageProtocol: "blocks" });
+      await app.open(directory);
+      await setup.renderOnce();
+      setup.mockInput.pressKey("d");
+      const hasColour = (red: boolean): boolean =>
+        setup.captureSpans().lines.some((line) =>
+          line.spans.some((span) => {
+            const [r = 0, g = 0, b = 0] = span.fg.toInts();
+            return red ? r > 150 && g < 90 && b < 90 : g > 150 && r < 90 && b < 90;
+          }),
+        );
+      await waitForFrame(setup, () => hasColour(true), "image pixels in the stacked diff");
+      const image = setup.renderer.root.findDescendantById("diff-image-picture.png");
+      expect(image).toBeInstanceOf(ImageRenderable);
+      expect((image as ImageRenderable).image?.width).toBe(32);
+
+      setup.mockInput.pressKey("a");
+      await waitForText(setup, "one file");
+      await waitForFrame(setup, () => hasColour(true), "image pixels in the single-file diff");
+      setup.mockInput.pressKey("c");
+      await setup.renderOnce();
+      expect(hasColour(true)).toBe(false);
+      setup.mockInput.pressKey("c");
+      await waitForFrame(setup, () => hasColour(true), "expanded image");
+
+      await writeFile(path, solidPng(32, 16, [30, 200, 30]));
+      setup.mockInput.pressKey("r");
+      await waitForFrame(setup, () => hasColour(false) && !hasColour(true), "refreshed image pixels");
+      setup.mockInput.pressKey("a");
+      await waitForText(setup, "all files");
+      await waitForFrame(setup, () => hasColour(false), "refreshed stacked image");
+      setup.resize(80, 18);
+      await waitForFrame(setup, () => hasColour(false), "resized image");
+      const resized = setup.renderer.root.findDescendantById("diff-image-picture.png") as ImageRenderable;
+      expect(resized.width).toBeLessThanOrEqual(scroller(setup).viewport.width);
+      expect(resized.height).toBeLessThanOrEqual(scroller(setup).viewport.height);
+
+      await writeFile(path, "not an image");
+      setup.mockInput.pressKey("r");
+      await waitForFrame(
+        setup,
+        () => !setup.renderer.root.findDescendantById("diff-image-picture.png") && !hasColour(false),
+        "invalid image replaced by a notice",
+      );
+      expect(scroller(setup).visible).toBe(true);
+      expect(hasColour(false)).toBe(false);
+    }),
+);
 
 test("explains files with no text to show, and shows untracked files as additions", () =>
   withDirectory(async (directory) => {

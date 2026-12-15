@@ -154,6 +154,7 @@ export class ScouterApp {
     });
     this.diffScreen = new DiffScreen(renderer, {
       syntax: this.readerPane.syntax,
+      imageProtocol: options.imageProtocol,
       comments: this.comments,
       onComment: (target) => this.commentOn(target),
       onCommentMissing: () => this.footer.setMessage("That line is no longer in the diff."),
