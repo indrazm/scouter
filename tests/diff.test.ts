@@ -432,6 +432,29 @@ test("explains files with no text to show, and shows untracked files as addition
     expect(footer(setup).status).toContain("+2 −0");
   }));
 
+test(
+  "a diff over the stacked budget is too large on its own, and the files after it still show",
+  () =>
+    withDirectory(async (directory) => {
+      const lock = `${"x".repeat(63)}\n`.repeat(80 * 1024);
+      await createRepository(directory, { "a.lock": lock, "b.txt": "bravo\n", "c.txt": "charlie\n" });
+      await writeFile(join(directory, "a.lock"), lock.replaceAll("x", "y"));
+      await writeFile(join(directory, "b.txt"), "bravo changed\n");
+      await writeFile(join(directory, "c.txt"), "charlie changed\n");
+      await using setup = await createTestRenderer({ width: 100, height: 20 });
+      await using app = new ScouterApp(setup.renderer);
+      await app.open(directory);
+      await setup.renderOnce();
+      setup.mockInput.pressKey("d");
+      await waitForText(setup, "charlie changed", 10_000);
+      const frame = setup.captureCharFrame();
+      expect(frame).toContain("bravo changed");
+      expect(frame).toContain("This diff is too large to display");
+      expect(frame).not.toContain("Too much to show at once.");
+    }),
+  20_000,
+);
+
 test("moving through the list quickly always ends on the last file's diff", () =>
   withDirectory(async (directory) => {
     const files = { "a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n", "d.txt": "d\n" };

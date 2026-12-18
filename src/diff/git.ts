@@ -198,9 +198,15 @@ async function syncIndex(repository: Repository): Promise<void> {
   }
 }
 
-export function readStackedPatch(repository: Repository, contextLines: number): Promise<GitOutput> {
-  return runGit(repository.root, ["diff", `-U${contextLines}`, repository.base, ...diffOptions], {
-    limit: STACKED_LIMIT_BYTES,
+export function readStackedPatch(
+  repository: Repository,
+  contextLines: number,
+  paths: string[] = [],
+  limit = STACKED_LIMIT_BYTES,
+): Promise<GitOutput> {
+  const pathspec = paths.length ? ["--", ...paths] : [];
+  return runGit(repository.root, ["diff", `-U${contextLines}`, repository.base, ...diffOptions, ...pathspec], {
+    limit,
     indexFile: repository.indexFile,
     partial: true,
   });

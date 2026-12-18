@@ -32,9 +32,7 @@ export async function readAllPatches(
   let cut = false;
 
   if (changes.some((change) => change.kind !== "untracked" && !change.binary)) {
-    const output = stacked ?? (await exclusive(repository, () => readStackedPatch(repository, contextLines)));
-    cut = output.truncated;
-    chunks = splitPatch(output.text, cut);
+    ({ chunks, cut } = await readChunks(repository, changes, contextLines, stacked));
   }
 
   let budget = STACKED_LIMIT_BYTES;
@@ -126,15 +124,50 @@ async function imagePatch(repository: Repository, change: Change): Promise<Patch
   }
 }
 
-function splitPatch(text: string, cut: boolean): Map<string, string> {
-  const complete = cut ? text.slice(0, text.lastIndexOf("\ndiff --git ") + 1) : text;
+async function readChunks(
+  repository: Repository,
+  changes: Change[],
+  contextLines: number,
+  stacked?: GitOutput,
+): Promise<{ chunks: Map<string, string>; cut: boolean }> {
   const chunks = new Map<string, string>();
-  for (const chunk of complete.split(/^(?=diff --git )/m)) {
-    const path = chunkPath(chunk);
+  let pending = changes.filter((change) => change.kind !== "untracked" && !change.binary);
+  let output = stacked ?? (await exclusive(repository, () => readStackedPatch(repository, contextLines)));
+  let shown = 0;
+  /* oxlint-disable no-await-in-loop -- each read depends on what the previous one left out */
+  while (true) {
+    const end = output.truncated ? output.text.lastIndexOf("\ndiff --git ") + 1 : output.text.length;
+    for (const chunk of output.text.slice(0, end).split(/^(?=diff --git )/m)) {
+      const path = chunkPath(chunk);
 
-    if (path !== undefined) chunks.set(path, chunk);
+      if (path === undefined) continue;
+
+      chunks.set(path, chunk);
+
+      if (chunk.length <= PATCH_LIMIT_BYTES) shown += chunk.length;
+    }
+
+    if (!output.truncated) return { chunks, cut: false };
+
+    const tail = output.text.slice(end);
+    const oversized = tail.length > PATCH_LIMIT_BYTES ? chunkPath(tail) : undefined;
+    const rest = pending.filter((change) => !chunks.has(change.path) && change.path !== oversized);
+
+    if (oversized === undefined || rest.length === pending.length) return { chunks, cut: true };
+
+    chunks.set(oversized, tail);
+
+    if (!rest.length) return { chunks, cut: false };
+
+    if (shown >= STACKED_LIMIT_BYTES) return { chunks, cut: true };
+
+    pending = rest;
+    const paths = rest.flatMap((change) => (change.oldPath ? [change.oldPath, change.path] : [change.path]));
+    output = await exclusive(repository, () =>
+      readStackedPatch(repository, contextLines, paths, STACKED_LIMIT_BYTES - shown),
+    );
   }
-  return chunks;
+  /* oxlint-enable no-await-in-loop */
 }
 
 function chunkPath(chunk: string): string | undefined {

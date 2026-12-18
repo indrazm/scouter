@@ -319,6 +319,20 @@ test("stops reading diffs past the size budget and says so for the files it skip
     expect(all.slice(0, shown.length).every((entry) => entry.patch.kind === "text")).toBe(true);
   }));
 
+test("a diff past the per-file cap leaves the size budget to the files after it, which still keep to it", () =>
+  withDirectory(async (directory) => {
+    const names = Array.from({ length: 6 }, (_, index) => `big${index}.txt`);
+    await repository(directory, Object.fromEntries([["a.lock", "start\n"], ...names.map((name) => [name, "start\n"])]));
+    await writeFile(join(directory, "a.lock"), "lock line of text\n".repeat(300_000));
+    await Promise.all(names.map((name) => writeFile(join(directory, name), "filler line of text\n".repeat(45_000))));
+    const repo = await openRepository(directory);
+    const [lock, ...rest] = await readAllPatches(repo, (await listChanges(repo)).changes);
+    expect(lock?.patch).toEqual({ kind: "notice", message: "This diff is too large to display (limit: 1 MiB)." });
+    const kinds = rest.map((entry) => (entry.patch.kind === "notice" ? entry.patch.message : entry.patch.kind));
+    expect(kinds.slice(0, 4)).toEqual(["text", "text", "text", "text"]);
+    expect(kinds.at(-1)).toContain("Press a");
+  }));
+
 test("sees a same-size edit made in the same second the index was written", () =>
   withDirectory(async (directory) => {
     await repository(directory);
