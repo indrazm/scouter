@@ -1,10 +1,13 @@
 import { expect, test } from "bun:test";
-import { ImageRenderable, ScrollBoxRenderable } from "@opentui/core";
+import { ImageRenderable, ScrollBoxRenderable, SyntaxStyle, TreeSitterClient } from "@opentui/core";
 import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testing";
 import { rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ScouterApp } from "../src/app/app";
 import { ChangeList } from "../src/diff/changes";
+import { DiffBlocks } from "../src/diff/diff-blocks";
+import { ReviewComments } from "../src/review/comments";
 import { createRepository, git, solidPng, waitForFrame, waitForText, watchBorder, withDirectory } from "./fixtures";
 
 const numbered = (count: number, replace: Record<number, string> = {}): string =>
@@ -72,6 +75,39 @@ test("a truncated change list says how many changes it shows", async () => {
   list.show(changes, undefined, true);
   await setup.renderOnce();
   expect(setup.captureCharFrame()).toContain("Only the first 1,000 changes are listed.");
+});
+
+test("a stacked diff of many files reports its layout once, not once per file", async () => {
+  await using setup = await createTestRenderer({ width: 100, height: 20 });
+  const client = new TreeSitterClient({ dataPath: join(tmpdir(), "scouter-test-tree-sitter") });
+  let layouts = 0;
+  const blocks = new DiffBlocks(setup.renderer, {
+    syntax: { style: SyntaxStyle.fromStyles({}, setup.renderer.nativeScene), client },
+    comments: new ReviewComments(),
+    isOutdated: () => false,
+    onToggleCollapse: () => {},
+    onLayout: () => {
+      layouts += 1;
+    },
+    onComment: () => {},
+  });
+  try {
+    setup.renderer.root.add(blocks.scroller);
+    const files = Array.from({ length: 60 }, (_, index) => {
+      const path = `file-${index}.txt`;
+      const text = `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old ${index}\n+new ${index}\n`;
+      return {
+        change: { path, kind: "modified" as const, added: 1, removed: 1, binary: false },
+        patch: { kind: "text" as const, text, hunks: 1, added: 1, removed: 1 },
+      };
+    });
+    blocks.show(files, "top", undefined);
+    await waitForText(setup, "new 0");
+    expect(layouts).toBeGreaterThan(0);
+    expect(layouts).toBeLessThan(5);
+  } finally {
+    await client.destroy();
+  }
 });
 
 test("a clean repository shows an empty state instead of a diff", () =>

@@ -41,6 +41,7 @@ export interface MarksSnapshot {
 export interface ChangeSet {
   changes: Change[];
   truncated: boolean;
+  stacked?: GitOutput;
 }
 
 export interface GitOutput {

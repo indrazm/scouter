@@ -169,6 +169,7 @@ export class DiffBlocks {
   private readonly composer: CommentComposer;
   private editing?: { target: CommentTarget; text: string; cursor: number };
   private gutterDrag?: { path: string; startRow: number; endRow: number };
+  private layoutQueued = false;
 
   constructor(
     private readonly context: RenderContext,
@@ -720,11 +721,21 @@ export class DiffBlocks {
       lineNumberFg: theme.dim,
       gutter: { minDigits, paddingLeft: 1, paddingRight: 1 },
       ...diffColors(),
-      onSizeChange: () => this.options.onLayout(),
+      onSizeChange: () => this.queueLayout(),
       onMouseDown: (event) => this.startGutterDrag(change.path, event),
       onMouseDrag: (event) => this.updateGutterDrag(change.path, event),
       onMouseDragEnd: (event) => this.finishGutterDrag(change.path, event),
       onMouseUp: (event) => this.finishGutterDrag(change.path, event),
+    });
+  }
+
+  private queueLayout(): void {
+    if (this.layoutQueued) return;
+
+    this.layoutQueued = true;
+    queueMicrotask(() => {
+      this.layoutQueued = false;
+      this.options.onLayout();
     });
   }
 

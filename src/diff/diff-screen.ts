@@ -17,7 +17,7 @@ import { ChangeList } from "./changes";
 import { DiffBlocks, MIN_SPLIT_COLUMNS } from "./diff-blocks";
 import { GitError, changesStamp, closeRepository, listChanges, openRepository } from "./git";
 import { readAllPatches, readPatch } from "./patch";
-import type { Change, ChangeSet, DiffState, FilePatch, HunkJumpResult, Patch, Repository } from "./types";
+import type { Change, ChangeSet, DiffState, FilePatch, GitOutput, HunkJumpResult, Patch, Repository } from "./types";
 
 export { MIN_SPLIT_COLUMNS };
 
@@ -192,9 +192,10 @@ export class DiffScreen {
   async load(directory: string): Promise<void> {
     const previous = this.repository;
     let repository = previous && directory === this.directory ? previous : await openRepository(directory);
+    const stackedContext = this.stackedContextLines();
     let result: ChangeSet;
     try {
-      result = await listChanges(repository);
+      result = await listChanges(repository, stackedContext);
     } catch (error) {
       if (repository === previous) {
         this.repository = undefined;
@@ -202,7 +203,7 @@ export class DiffScreen {
         await closeRepository(repository);
         repository = await openRepository(directory);
         try {
-          result = await listChanges(repository);
+          result = await listChanges(repository, stackedContext);
         } catch (retryError) {
           await closeRepository(repository);
           throw retryError;
@@ -220,7 +221,7 @@ export class DiffScreen {
       this.directory = directory;
     }
 
-    this.apply(result);
+    this.apply(result, stackedContext === this.stackedContextLines() ? result.stacked : undefined);
   }
 
   watch(): void {
@@ -382,6 +383,10 @@ export class DiffScreen {
     return this.expandedContext ? WIDE_CONTEXT_LINES : NORMAL_CONTEXT_LINES;
   }
 
+  private stackedContextLines(): number | undefined {
+    return this.scope === "all" ? this.contextLines() : undefined;
+  }
+
   private activeHeaderPath(): string | undefined {
     return this.scope === "all" ? this.selected?.path : undefined;
   }
@@ -433,7 +438,7 @@ export class DiffScreen {
     else if (this.selected) await this.reread(this.selected, stamp);
   }
 
-  private apply(result: ChangeSet): void {
+  private apply(result: ChangeSet, stacked?: GitOutput): void {
     const keep = this.selected?.path;
     this.changes = result.changes;
     this.truncated = result.truncated;
@@ -448,7 +453,7 @@ export class DiffScreen {
         this.holdScroll = false;
       }
 
-      if (this.scope === "all") void this.loadAll();
+      if (this.scope === "all") void this.loadAll(undefined, stacked);
     } else {
       this.request += 1;
       this.selected = undefined;
@@ -515,7 +520,7 @@ export class DiffScreen {
     this.presentOne(change, patch);
   }
 
-  private async loadAll(stamp?: string): Promise<void> {
+  private async loadAll(stamp?: string, stacked?: GitOutput): Promise<void> {
     const repository = this.repository;
 
     if (!repository || this.scope !== "all" || !this.changes.length) return;
@@ -525,14 +530,14 @@ export class DiffScreen {
     let nextStamp: string;
     let files: FilePatch[];
     try {
-      nextStamp = stamp ?? (await changesStamp(repository, this.changes));
+      nextStamp = stacked ? "" : (stamp ?? (await changesStamp(repository, this.changes)));
 
       if (request !== this.request || repository !== this.repository) {
         this.pending = false;
         return;
       }
 
-      files = await readAllPatches(repository, this.changes, this.contextLines());
+      files = await readAllPatches(repository, this.changes, this.contextLines(), stacked);
     } catch {
       this.pending = false;
       return;

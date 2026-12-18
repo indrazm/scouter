@@ -10,6 +10,7 @@ const GIT_TIMEOUT_MS = 15_000;
 const RACY_INDEX_WINDOW_MS = 2000;
 const STAMP_BATCH = 32;
 export const MAX_CHANGES = 1000;
+export const STACKED_LIMIT_BYTES = 4 * 1024 * 1024;
 
 const utf8Decoder = new TextDecoder();
 
@@ -197,22 +198,31 @@ async function syncIndex(repository: Repository): Promise<void> {
   }
 }
 
-export function listChanges(repository: Repository): Promise<ChangeSet> {
-  return exclusive(repository, () => readChanges(repository));
+export function readStackedPatch(repository: Repository, contextLines: number): Promise<GitOutput> {
+  return runGit(repository.root, ["diff", `-U${contextLines}`, repository.base, ...diffOptions], {
+    limit: STACKED_LIMIT_BYTES,
+    indexFile: repository.indexFile,
+    partial: true,
+  });
 }
 
-async function readChanges(repository: Repository): Promise<ChangeSet> {
+export function listChanges(repository: Repository, stackedContextLines?: number): Promise<ChangeSet> {
+  return exclusive(repository, () => readChanges(repository, stackedContextLines));
+}
+
+async function readChanges(repository: Repository, stackedContextLines?: number): Promise<ChangeSet> {
   const { base, headOid } = await resolveBase(repository.root);
   repository.base = base;
   repository.headOid = headOid;
   await syncIndex(repository);
   const indexFile = repository.indexFile;
-  const [statuses, numbers, untracked, staged, unstaged] = await Promise.all([
+  const [statuses, numbers, untracked, staged, unstaged, stacked] = await Promise.all([
     runGit(repository.root, ["diff", repository.base, "--name-status", "-z", ...diffOptions], { indexFile }),
     runGit(repository.root, ["diff", repository.base, "--numstat", "-z", ...diffOptions], { indexFile }),
     runGit(repository.root, ["ls-files", "--others", "--exclude-standard", "-z"], { indexFile }),
     runGit(repository.root, ["diff", "--cached", repository.base, "--name-only", "-z", ...diffOptions], { indexFile }),
     runGit(repository.root, ["diff", "--name-only", "-z", ...diffOptions], { indexFile }),
+    stackedContextLines === undefined ? undefined : readStackedPatch(repository, stackedContextLines),
   ]);
   const counts = parseNumstat(numbers.text);
   const stagedPaths = new Set(splitZ(staged.text));
@@ -232,7 +242,11 @@ async function readChanges(repository: Repository): Promise<ChangeSet> {
   ];
   changes.sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
   const truncated = changes.length > MAX_CHANGES || statuses.truncated || numbers.truncated || untracked.truncated;
-  return { changes: changes.slice(0, MAX_CHANGES), truncated };
+  const result: ChangeSet = { changes: changes.slice(0, MAX_CHANGES), truncated };
+
+  if (stacked) result.stacked = stacked;
+
+  return result;
 }
 
 export function listMarks(repository: Repository): Promise<MarksSnapshot> {

@@ -286,6 +286,22 @@ test("reads every file's diff in one pass and matches each to its own file", () 
     await Promise.all(all.map(async (entry) => expect(entry.patch).toEqual(await readPatch(repo, entry.change))));
   }));
 
+test("the change list reads the stacked diff alongside itself when asked, matching a separate read", () =>
+  withDirectory(async (directory) => {
+    await repository(directory, { "a.txt": "one\n", "b.txt": "two\n" });
+    await writeFile(join(directory, "a.txt"), "one edited\n");
+    await writeFile(join(directory, "b.txt"), "two edited\n");
+    await writeFile(join(directory, "fresh.txt"), "new\n");
+    const repo = await openRepository(directory);
+    const listed = await listChanges(repo, 3);
+    expect(listed.stacked?.text).toContain("+one edited");
+    expect(listed.stacked?.text).toContain("+two edited");
+    expect((await listChanges(repo)).stacked).toBeUndefined();
+    expect(await readAllPatches(repo, listed.changes, 3, listed.stacked)).toEqual(
+      await readAllPatches(repo, listed.changes, 3),
+    );
+  }));
+
 test("stops reading diffs past the size budget and says so for the files it skipped", () =>
   withDirectory(async (directory) => {
     const names = Array.from({ length: 6 }, (_, index) => `big${index}.txt`);

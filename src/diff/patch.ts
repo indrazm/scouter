@@ -1,11 +1,10 @@
 import { join } from "node:path";
 import { describeError, displayText, isImagePath, readDocument, readImage } from "../core/files";
 import { describeImage } from "../reader/image-view";
-import { diffOptions, exclusive, runGit } from "./git";
-import type { Change, FilePatch, Patch, Repository } from "./types";
+import { STACKED_LIMIT_BYTES, diffOptions, exclusive, readStackedPatch, runGit } from "./git";
+import type { Change, FilePatch, GitOutput, Patch, Repository } from "./types";
 
 const PATCH_LIMIT_BYTES = 1024 * 1024;
-const ALL_LIMIT_BYTES = 4 * 1024 * 1024;
 const UNTRACKED_BATCH = 16;
 
 const binaryNotice: Patch = { kind: "notice", message: "Binary file: no preview." };
@@ -27,23 +26,18 @@ export async function readAllPatches(
   repository: Repository,
   changes: Change[],
   contextLines = 3,
+  stacked?: GitOutput,
 ): Promise<FilePatch[]> {
   let chunks = new Map<string, string>();
   let cut = false;
 
   if (changes.some((change) => change.kind !== "untracked" && !change.binary)) {
-    const output = await exclusive(repository, () =>
-      runGit(repository.root, ["diff", `-U${contextLines}`, repository.base, ...diffOptions], {
-        limit: ALL_LIMIT_BYTES,
-        indexFile: repository.indexFile,
-        partial: true,
-      }),
-    );
+    const output = stacked ?? (await exclusive(repository, () => readStackedPatch(repository, contextLines)));
     cut = output.truncated;
     chunks = splitPatch(output.text, cut);
   }
 
-  let budget = ALL_LIMIT_BYTES;
+  let budget = STACKED_LIMIT_BYTES;
   const untrackedPatches = new Map<string, Patch>();
   const untrackedChanges = changes.filter(
     (change) => change.kind === "untracked" && !change.binary && !isImagePath(change.path),
