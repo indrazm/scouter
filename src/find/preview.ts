@@ -1,5 +1,5 @@
 import { CodeRenderable, LineNumberRenderable, ScrollBoxRenderable, type CliRenderer } from "@opentui/core";
-import { languageFor, type CodeView } from "../reader/code-view";
+import { detectedLanguageFor, type CodeView } from "../reader/code-view";
 import { readDocument } from "../core/files";
 import type { Document } from "../core/types";
 import { PLAIN_FILETYPE, markMatches } from "../reader/match-style";
@@ -106,7 +106,7 @@ export class HitPreview {
   private present(document: Document, query: string): void {
     this.document = document;
     this.needle = query;
-    this.code.filetype = languageFor(document.path) ?? (query ? PLAIN_FILETYPE : undefined);
+    this.code.filetype = detectedLanguageFor(document.path, document.text) ?? (query ? PLAIN_FILETYPE : undefined);
     this.code.onHighlight = markMatches(query);
     this.code.content = document.text.replace(/\n$/, "");
     this.lines.showLineNumbers = true;

@@ -13,7 +13,7 @@ import {
 } from "@opentui/core";
 import { posix } from "node:path";
 import { displayLabel } from "../core/files";
-import { languageFor } from "../reader/code-view";
+import { detectedLanguageFor } from "../reader/code-view";
 import { CommentComposer } from "../review/comment-composer";
 import { matchCommentSpan, rangeTarget, type ReviewComments } from "../review/comments";
 import { parseRows } from "../review/diff-rows";
@@ -56,6 +56,27 @@ interface HunkEntry {
   row: number;
   path: string;
   line: number;
+}
+
+function firstPatchLine(text: string): string | undefined {
+  const hunk = /^@@ -\d+(?:,\d+)? \+1(?:,\d+)? @@[^\n]*\n/m.exec(text);
+
+  if (!hunk) return undefined;
+
+  let start = hunk.index + hunk[0].length;
+  while (start < text.length) {
+    const end = text.indexOf("\n", start);
+    const line = end >= 0 ? text.slice(start, end) : text.slice(start);
+
+    if (line.startsWith("+") || line.startsWith(" ")) return line.slice(1);
+
+    if (!line.startsWith("-") && !line.startsWith("\\")) return undefined;
+
+    if (end < 0) return undefined;
+
+    start = end + 1;
+  }
+  return undefined;
 }
 
 function hunkStartLines(text: string): number[] {
@@ -715,7 +736,7 @@ export class DiffBlocks {
       conceal: false,
       fg: theme.text,
       selectionBg: theme.selectionBg,
-      filetype: languageFor(change.path),
+      filetype: detectedLanguageFor(change.path, firstPatchLine(text)),
       syntaxStyle: this.options.syntax.style,
       treeSitterClient: this.options.syntax.client,
       lineNumberFg: theme.dim,

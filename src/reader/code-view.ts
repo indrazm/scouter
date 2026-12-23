@@ -9,10 +9,12 @@ import {
   type CliRenderer,
   type Renderable,
   type ScrollBoxRenderable,
+  type SimpleHighlight,
 } from "@opentui/core";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Document } from "../core/types";
+import { extraFiletypeFor, genericHighlights, genericProfileFor, shebangFiletype } from "./generic-highlight";
 import { extraLanguages, registerGrammars } from "./grammars";
 import { MATCH_GROUP, PLAIN_FILETYPE, markMatches, matchStyle } from "./match-style";
 import { theme } from "../ui/theme";
@@ -30,18 +32,41 @@ const supportedLanguages = new Set([
 
 const EXTRA_EXTENSIONS: Record<string, string> = { nix: "nix", dockerfile: "dockerfile" };
 
-function detectFiletype(path: string): string | undefined {
+function detectFiletype(path: string, content?: string): string | undefined {
   const name = path.slice(path.lastIndexOf("/") + 1);
   const extension = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1).toLowerCase() : "";
 
   if (name.startsWith("Dockerfile.")) return "dockerfile";
 
-  return EXTRA_EXTENSIONS[extension] ?? pathToFiletype(path);
+  const detected = EXTRA_EXTENSIONS[extension] ?? pathToFiletype(path) ?? extraFiletypeFor(path);
+
+  if (detected) return detected;
+
+  return shebangFiletype(path, content);
 }
 
 export function languageFor(path: string): string | undefined {
   const detected = detectFiletype(path);
   return detected && supportedLanguages.has(detected) ? detected : undefined;
+}
+
+export function detectedLanguageFor(path: string, content?: string): string | undefined {
+  const detected = detectFiletype(path, content);
+
+  if (!detected) return undefined;
+
+  return supportedLanguages.has(detected) || genericProfileFor(detected) ? detected : undefined;
+}
+
+class HighlightClient extends TreeSitterClient {
+  override async highlightOnce(
+    content: string,
+    filetype: string,
+  ): Promise<{ highlights?: SimpleHighlight[]; warning?: string; error?: string }> {
+    if (supportedLanguages.has(filetype)) return super.highlightOnce(content, filetype);
+
+    return { highlights: genericHighlights(content, filetype) };
+  }
 }
 
 type StyleMap = Parameters<typeof SyntaxStyle.fromStyles>[0];
@@ -112,7 +137,7 @@ export class CodeView {
     private readonly options: { onLayout?: () => void } = {},
   ) {
     this.style = SyntaxStyle.fromStyles(syntaxStyles(), renderer.nativeScene);
-    this.client = new TreeSitterClient({
+    this.client = new HighlightClient({
       dataPath: join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "scouter"),
     });
     registerGrammars(this.client);
@@ -232,7 +257,7 @@ export class CodeView {
 
     if (!this.codeSynced) return;
 
-    const language = languageFor(this.document.path);
+    const language = detectedLanguageFor(this.document.path, this.document.text);
     this.code.filetype =
       this.document.lineCount === 0 ? undefined : (language ?? (this.needle ? PLAIN_FILETYPE : undefined));
     this.code.onHighlight = markMatches(this.needle);
@@ -254,7 +279,7 @@ export class CodeView {
   }
 
   show(document: Document): string | undefined {
-    const language = languageFor(document.path);
+    const language = detectedLanguageFor(document.path, document.text);
 
     if (document.path !== this.document?.path) this.source = false;
 
@@ -292,7 +317,7 @@ export class CodeView {
     }
 
     if (!this.codeSynced) {
-      const language = languageFor(document.path);
+      const language = detectedLanguageFor(document.path, document.text);
       this.code.filetype =
         document.lineCount === 0 ? undefined : (language ?? (this.needle ? PLAIN_FILETYPE : undefined));
       this.code.onHighlight = markMatches(this.needle);

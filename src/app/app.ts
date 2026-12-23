@@ -32,7 +32,7 @@ import { FileTree } from "../explorer/file-tree";
 import { SidebarResizer } from "../explorer/sidebar-resizer";
 import type { RefreshOptions, RowStyle, TreeEntry } from "../explorer/types";
 import { FileFinder } from "../find/file-finder";
-import { languageFor } from "../reader/code-view";
+import { detectedLanguageFor } from "../reader/code-view";
 import { DocumentSearch } from "../reader/document-search";
 import { describeImage, formatZoom } from "../reader/image-view";
 import { JumpHistory } from "../reader/jump-history";
@@ -486,7 +486,7 @@ export class ScouterApp {
 
     if (!document) return;
 
-    this.footer.setDocument(this.readerPane.documentInfo(document, languageFor(document.path)));
+    this.footer.setDocument(this.readerPane.documentInfo(document, detectedLanguageFor(document.path, document.text)));
     this.updateViewerBadges();
     this.updatePosition();
     this.renderer.requestRender();
@@ -650,7 +650,7 @@ export class ScouterApp {
         await this.readerPane.refreshDocument(
           (path) => this.showError(`${displayLabel(basename(path))} is no longer on disk.`),
           (next) => {
-            this.footer.setDocument(this.readerPane.documentInfo(next, languageFor(next.path)));
+            this.footer.setDocument(this.readerPane.documentInfo(next, detectedLanguageFor(next.path, next.text)));
             this.search.refresh();
             this.updateChrome();
             this.updatePosition();
