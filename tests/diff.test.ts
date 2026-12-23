@@ -4,6 +4,7 @@ import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testin
 import { rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { crc32 } from "node:zlib";
 import { ScouterApp } from "../src/app/app";
 import { ChangeList } from "../src/diff/changes";
 import { DiffBlocks } from "../src/diff/diff-blocks";
@@ -12,6 +13,16 @@ import { createRepository, git, solidPng, waitForFrame, waitForText, watchBorder
 
 const numbered = (count: number, replace: Record<number, string> = {}): string =>
   `${Array.from({ length: count }, (_, index) => replace[index + 1] ?? `line ${index + 1}`).join("\n")}\n`;
+
+function padPng(rgb: [number, number, number], extraBytes: number): Buffer {
+  const png = solidPng(32, 16, rgb);
+  const padding = Buffer.concat([Buffer.from("tEXtpadding\0"), Buffer.alloc(extraBytes, 65)]);
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(padding.length - 4);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(padding));
+  return Buffer.concat([png.subarray(0, 33), length, padding, crc, png.subarray(33)]);
+}
 
 function footer(setup: TestRendererSetup): { status: string; hints: string } {
   const rows = setup
@@ -411,6 +422,53 @@ test.each(["modified", "untracked"] as const)(
       expect(hasColour(false)).toBe(false);
     }),
 );
+
+test("stacked images load only near the viewport even past 4 MiB total and unload when scrolled away", () =>
+  withDirectory(async (directory) => {
+    await createRepository(directory, { "plain.txt": "unchanged\n" });
+    const files: Array<[string, [number, number, number], number]> = [
+      ["01-sheet.png", [220, 30, 30], 2 * 1024 * 1024],
+      ["02-sheet.png", [30, 200, 30], 2 * 1024 * 1024],
+      ["03-sheet.png", [30, 30, 220], 2 * 1024 * 1024],
+      ["04-icon.png", [220, 200, 30], 0],
+      ["05-icon.png", [200, 30, 220], 0],
+    ];
+    await Promise.all(
+      files.map(([name, rgb, extra]) =>
+        writeFile(join(directory, name), extra ? padPng(rgb, extra) : solidPng(32, 16, rgb)),
+      ),
+    );
+
+    await using setup = await createTestRenderer({ width: 100, height: 24 });
+    await using app = new ScouterApp(setup.renderer, { imageProtocol: "blocks" });
+    await app.open(directory);
+    await setup.renderOnce();
+    setup.mockInput.pressKey("d");
+
+    const imageFor = (name: string) =>
+      setup.renderer.root.findDescendantById(`diff-image-${name}`) as ImageRenderable | undefined;
+
+    await waitForFrame(setup, () => imageFor("01-sheet.png")?.image?.width === 32, "first stacked image loaded");
+    expect(imageFor("05-icon.png")?.source).toBeUndefined();
+    expect(setup.captureCharFrame()).not.toContain("Too much to show at once.");
+
+    setup.mockInput.pressKey("j");
+    setup.mockInput.pressKey("j");
+    await waitForFrame(setup, () => imageFor("03-sheet.png")?.image?.width === 32, "third stacked image loaded");
+    expect(setup.captureCharFrame()).not.toContain("Too much to show at once.");
+
+    setup.mockInput.pressKey("j");
+    setup.mockInput.pressKey("j");
+    await waitForFrame(setup, () => imageFor("05-icon.png")?.image?.width === 32, "last stacked image loaded");
+    expect(imageFor("01-sheet.png")?.source).toBeUndefined();
+    expect(imageFor("01-sheet.png")?.image).toBeNull();
+    expect(setup.captureCharFrame()).not.toContain("Too much to show at once.");
+
+    setup.mockInput.pressKey("c");
+    await waitForFrame(setup, () => imageFor("05-icon.png")?.source === undefined, "collapsed image unloaded");
+    setup.mockInput.pressKey("c");
+    await waitForFrame(setup, () => imageFor("05-icon.png")?.image?.width === 32, "expanded image reloaded");
+  }));
 
 test("explains files with no text to show, and shows untracked files as additions", () =>
   withDirectory(async (directory) => {

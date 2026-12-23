@@ -58,7 +58,8 @@ export interface RunOptions {
 export type Patch =
   | { kind: "text"; text: string; hunks: number; added: number; removed: number }
   | { kind: "notice"; message: string }
-  | { kind: "image"; bytes: Uint8Array; key: string };
+  | { kind: "image"; bytes: Uint8Array; key: string }
+  | { kind: "image-slot" };
 
 export interface FilePatch {
   change: Change;

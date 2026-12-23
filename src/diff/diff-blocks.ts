@@ -50,6 +50,10 @@ interface Block {
   headerCounts: TextRenderable;
   content: DiffRenderable | TextRenderable | ImageRenderable;
   diff?: DiffRenderable;
+  imageState?: "loaded" | "error";
+  imageKey?: string;
+  imageError?: string;
+  imageStale?: boolean;
 }
 
 interface HunkEntry {
@@ -145,6 +149,8 @@ function statBarSegments(change: Change): Segment[] {
 function patchEqual(left: Patch, right: Patch): boolean {
   if (left.kind !== right.kind) return false;
 
+  if (left.kind === "image-slot") return true;
+
   if (left.kind === "image" && right.kind === "image") return left.key === right.key;
 
   return left.kind === "text" && right.kind === "text"
@@ -209,13 +215,17 @@ export class DiffBlocks {
       renderAfter: paintScrollbar,
       horizontalScrollbarOptions: { visible: false },
       verticalScrollbarOptions: { onChange: () => this.options.onLayout() },
-      onSizeChange: () => this.resizeImages(),
+      onSizeChange: () => {
+        this.resizeImages();
+        this.queueLayout();
+      },
     });
     this.stack = new BoxRenderable(context, {
       id: "diff-stack",
       flexDirection: "column",
       flexShrink: 0,
       minWidth: "100%",
+      onSizeChange: () => this.queueLayout(),
     });
     this.composer = new CommentComposer(context);
     this.stack.add(this.composer.root);
@@ -284,8 +294,10 @@ export class DiffBlocks {
         block.diff.removedLineNumberBg = colors.removedLineNumberBg;
         block.diff.addedSignColor = colors.addedSignColor;
         block.diff.removedSignColor = colors.removedSignColor;
-      } else if (block.content instanceof TextRenderable && block.patch.kind === "notice") {
-        block.content.content = styled([{ text: block.patch.message, fg: theme.muted }]);
+      } else if (block.content instanceof TextRenderable) {
+        const message = block.patch.kind === "notice" ? block.patch.message : block.imageError;
+
+        if (message !== undefined) block.content.content = styled([{ text: message, fg: theme.muted }]);
       }
     }
 
@@ -312,6 +324,7 @@ export class DiffBlocks {
     }
 
     this.repaintAll();
+    this.queueLayout();
   }
 
   toggleView(bodyWidth: number): boolean {
@@ -383,6 +396,10 @@ export class DiffBlocks {
           block.painted = new Set();
           block.content = content;
           block.diff = diff;
+          block.imageState = undefined;
+          block.imageKey = undefined;
+          block.imageError = undefined;
+          block.imageStale = false;
         }
       }
     } else {
@@ -839,17 +856,94 @@ export class DiffBlocks {
     if (target) this.options.onComment(target);
   }
 
-  private createPreview(change: Change, patch: Patch): TextRenderable | ImageRenderable {
+  markImagesStale(): void {
+    for (const block of this.blocks) {
+      if (block.patch.kind === "image-slot") block.imageStale = true;
+    }
+  }
+
+  updateImageWindow(): Change[] {
+    const center = this.scroller.scrollTop + this.scroller.viewport.height / 2;
+    const candidates: Array<{ change: Change; distance: number }> = [];
+    for (const block of this.blocks) {
+      if (block.patch.kind !== "image-slot") continue;
+
+      if (!this.isImageInWindow(block)) {
+        this.unloadImage(block);
+        continue;
+      }
+
+      if (block.imageState === undefined || block.imageStale) {
+        const blockCenter = this.blockTop(block) + block.root.height / 2;
+        candidates.push({ change: block.change, distance: Math.abs(blockCenter - center) });
+      }
+    }
+    candidates.sort((left, right) => left.distance - right.distance);
+    return candidates.map((candidate) => candidate.change);
+  }
+
+  needsImage(path: string): boolean {
+    const block = this.blocks.find((candidate) => candidate.change.path === path);
+    return Boolean(
+      block &&
+      block.patch.kind === "image-slot" &&
+      this.isImageInWindow(block) &&
+      (block.imageState === undefined || block.imageStale),
+    );
+  }
+
+  setImagePatch(path: string, patch: Patch): void {
+    const block = this.blocks.find((candidate) => candidate.change.path === path);
+
+    if (!block || block.patch.kind !== "image-slot" || !this.isImageInWindow(block)) return;
+
+    block.imageStale = false;
+
     if (patch.kind === "image") {
-      return new ImageRenderable(this.context, {
+      if (block.imageKey === patch.key && block.content instanceof ImageRenderable) {
+        block.imageState = "loaded";
+        return;
+      }
+
+      if (block.content instanceof ImageRenderable) {
+        block.content.source = patch.bytes;
+      } else {
+        this.replaceBlockContent(block, this.createPreview(block.change, patch));
+      }
+
+      block.imageState = "loaded";
+      block.imageKey = patch.key;
+      block.imageError = undefined;
+      return;
+    }
+
+    if (patch.kind === "notice") {
+      if (block.imageError === patch.message && block.content instanceof TextRenderable) {
+        block.imageState = "error";
+        return;
+      }
+
+      this.replaceBlockContent(block, this.createPreview(block.change, patch));
+      block.imageState = "error";
+      block.imageKey = undefined;
+      block.imageError = patch.message;
+    }
+  }
+
+  private createPreview(change: Change, patch: Patch): TextRenderable | ImageRenderable {
+    if (patch.kind === "image" || patch.kind === "image-slot") {
+      const options: ConstructorParameters<typeof ImageRenderable>[1] = {
         id: `diff-image-${change.path}`,
-        source: patch.bytes,
         width: Math.max(1, this.scroller.viewport.width - 1),
         height: Math.max(1, this.scroller.viewport.height - 2),
         flexShrink: 0,
         fit: "fit",
         protocol: this.options.imageProtocol ?? "auto",
-      });
+      };
+
+      if (patch.kind === "image") options.source = patch.bytes;
+
+      return new ImageRenderable(this.context, options);
     }
 
     return new TextRenderable(this.context, {
@@ -860,6 +954,40 @@ export class DiffBlocks {
       selectable: false,
       content: styled([{ text: patch.kind === "notice" ? patch.message : "", fg: theme.muted }]),
     });
+  }
+
+  private isImageInWindow(block: Block): boolean {
+    if (!block.content.visible) return false;
+
+    const viewport = this.scroller.viewport.height;
+
+    if (viewport <= 0 || block.root.height <= 0) return false;
+
+    const top = this.blockTop(block);
+    const bottom = top + block.root.height;
+    const viewTop = this.scroller.scrollTop - viewport;
+    const viewBottom = this.scroller.scrollTop + viewport * 2;
+    return bottom > viewTop && top < viewBottom;
+  }
+
+  private unloadImage(block: Block): void {
+    if (block.content instanceof ImageRenderable) {
+      if (block.content.source !== undefined) block.content.source = undefined;
+    } else {
+      this.replaceBlockContent(block, this.createPreview(block.change, { kind: "image-slot" }));
+    }
+
+    block.imageState = undefined;
+    block.imageKey = undefined;
+    block.imageError = undefined;
+    block.imageStale = false;
+  }
+
+  private replaceBlockContent(block: Block, content: TextRenderable | ImageRenderable): void {
+    block.content.destroyRecursively();
+    content.visible = !this.collapsed.has(block.change.path);
+    block.root.add(content);
+    block.content = content;
   }
 
   private resizeImages(): void {

@@ -1,7 +1,7 @@
 # 0042: Show working-tree images in diffs
 
-Status: Accepted
-Related: [0013](0013-show-images-in-the-reader.md), [0005](0005-diff-screen-shows-all-files-stacked.md)
+Status: Accepted (stacked budget amended by [0046](0046-load-stacked-images-near-the-viewport.md))
+Related: [0013](0013-show-images-in-the-reader.md), [0005](0005-diff-screen-shows-all-files-stacked.md), [0046](0046-load-stacked-images-near-the-viewport.md)
 
 ## Context
 

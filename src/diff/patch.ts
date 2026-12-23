@@ -8,6 +8,8 @@ const PATCH_LIMIT_BYTES = 1024 * 1024;
 const UNTRACKED_BATCH = 16;
 
 const binaryNotice: Patch = { kind: "notice", message: "Binary file: no preview." };
+const deletedImageNotice: Patch = { kind: "notice", message: "Deleted image: no working-tree preview." };
+const imageSlot: Patch = { kind: "image-slot" };
 const tooLarge: Patch = { kind: "notice", message: "This diff is too large to display (limit: 1 MiB)." };
 const notShown: Patch = { kind: "notice", message: "Too much to show at once. Press a to view this file alone." };
 
@@ -61,14 +63,8 @@ export async function readAllPatches(
 
   const result: FilePatch[] = [];
   for (const change of changes) {
-    // oxlint-disable-next-line no-await-in-loop -- keep image reads sequential to bound peak memory
-    let patch = await patchFor(repository, change, chunks, untrackedPatches, cut, contextLines, budget);
-
-    if (patch.kind === "image") {
-      if (patch.bytes.length > budget) patch = notShown;
-      else budget -= patch.bytes.length;
-    }
-
+    // oxlint-disable-next-line no-await-in-loop -- fallback reads rare missing tracked chunks in order
+    const patch = await patchFor(repository, change, chunks, untrackedPatches, cut, contextLines);
     result.push({ change, patch });
   }
   return result;
@@ -95,11 +91,8 @@ async function patchFor(
   untrackedPatches: Map<string, Patch>,
   cut: boolean,
   contextLines: number,
-  budget: number,
 ): Promise<Patch> {
-  if (isImagePath(change.path)) {
-    return budget <= 0 && change.kind !== "deleted" ? notShown : imagePatch(repository, change);
-  }
+  if (isImagePath(change.path)) return change.kind === "deleted" ? deletedImageNotice : imageSlot;
 
   if (change.binary) return binaryNotice;
 
@@ -113,7 +106,7 @@ async function patchFor(
 }
 
 async function imagePatch(repository: Repository, change: Change): Promise<Patch> {
-  if (change.kind === "deleted") return { kind: "notice", message: "Deleted image: no working-tree preview." };
+  if (change.kind === "deleted") return deletedImageNotice;
 
   try {
     const { bytes } = await readImage(join(repository.root, change.path));

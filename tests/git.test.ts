@@ -15,7 +15,7 @@ const byPath = (changes: Change[], path: string): Change => {
   return change;
 };
 
-test("deleted images stay notices and stacked image bytes obey the budget without limiting single-file previews", () =>
+test("deleted images stay notices and stacked images use lazy slots independent of the text budget", () =>
   withDirectory(async (directory) => {
     await repository(directory, { "gone.png": "old image\n" });
     await rm(join(directory, "gone.png"));
@@ -27,11 +27,17 @@ test("deleted images stay notices and stacked image bytes obey the budget withou
     crc.writeUInt32BE(crc32(padding));
     const bytes = Buffer.concat([png.subarray(0, 33), length, padding, crc, png.subarray(33)]);
     await writeFile(join(directory, "large.png"), bytes);
+    await Promise.all(
+      Array.from({ length: 5 }, (_, index) =>
+        writeFile(join(directory, `a-text-${index}.txt`), `${"x".repeat(63)}\n`.repeat(15 * 1024)),
+      ),
+    );
     const repo = await openRepository(directory);
     try {
       const { changes } = await listChanges(repo);
       const all = await readAllPatches(repo, changes);
-      expect(all.map(({ patch }) => patch.kind)).toEqual(["notice", "notice"]);
+      expect(all.find((entry) => entry.change.path === "gone.png")?.patch.kind).toBe("notice");
+      expect(all.find((entry) => entry.change.path === "large.png")?.patch.kind).toBe("image-slot");
       const single = await readPatch(repo, byPath(changes, "large.png"));
       expect(single.kind).toBe("image");
 

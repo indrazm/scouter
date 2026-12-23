@@ -66,7 +66,13 @@ function contentKey(files: FilePatch[]): string {
         change.added,
         change.removed,
         change.binary,
-        patch.kind === "text" ? patch.text : patch.kind === "image" ? patch.key : patch.message,
+        patch.kind === "text"
+          ? patch.text
+          : patch.kind === "image"
+            ? patch.key
+            : patch.kind === "image-slot"
+              ? "image-slot"
+              : patch.message,
       ].join("\0"),
     )
     .join("\u0001");
@@ -100,6 +106,9 @@ export class DiffScreen {
   private watching = false;
   private watchSession = 0;
   private timer?: ReturnType<typeof setTimeout>;
+  private imageEpoch = 0;
+  private imageTargets: Change[] = [];
+  private imagePumping = false;
 
   constructor(
     context: RenderContext,
@@ -240,6 +249,7 @@ export class DiffScreen {
 
   leave(): void {
     this.unwatch();
+    this.clearImageQueue();
     this.request += 1;
     this.changes = [];
     this.selected = undefined;
@@ -264,6 +274,7 @@ export class DiffScreen {
 
   toggleContext(): void {
     this.expandedContext = !this.expandedContext;
+    this.clearImageQueue();
     this.shownKey = "";
     this.patchStamp = "";
     this.request += 1;
@@ -303,6 +314,7 @@ export class DiffScreen {
 
   toggleScope(): void {
     this.scope = this.scope === "all" ? "one" : "all";
+    this.clearImageQueue();
     this.shownKey = "";
     this.patchStamp = "";
     this.request += 1;
@@ -555,7 +567,52 @@ export class DiffScreen {
       this.options.onChange();
     }
 
+    this.clearImageQueue();
+    this.blocks.markImagesStale();
+    this.syncImages();
     this.finishPending();
+  }
+
+  private clearImageQueue(): void {
+    this.imageEpoch += 1;
+    this.imageTargets = [];
+  }
+
+  private syncImages(): void {
+    if (this.scope !== "all" || !this.repository) return;
+
+    const needed = this.blocks.updateImageWindow();
+
+    if (!needed.length) {
+      this.imageTargets = [];
+      return;
+    }
+
+    this.imageTargets = needed;
+
+    if (!this.imagePumping) void this.pumpImages();
+  }
+
+  private async pumpImages(): Promise<void> {
+    this.imagePumping = true;
+    try {
+      while (this.imageTargets.length && this.repository && this.scope === "all") {
+        const change = this.imageTargets.shift()!;
+        const epoch = this.imageEpoch;
+
+        if (!this.blocks.needsImage(change.path)) continue;
+
+        const repository = this.repository;
+        // oxlint-disable-next-line no-await-in-loop -- keep image reads sequential to bound peak memory
+        const patch = await this.read(repository, change);
+
+        if (epoch !== this.imageEpoch || repository !== this.repository || this.scope !== "all") continue;
+
+        this.blocks.setImagePatch(change.path, patch);
+      }
+    } finally {
+      this.imagePumping = false;
+    }
   }
 
   private finishPending(): void {
@@ -622,6 +679,7 @@ export class DiffScreen {
   }
 
   private layoutChanged(): void {
+    this.syncImages();
     const { selected, hunkChanged } = this.blocks.followScroll(this.scope, this.selected?.path);
 
     if (selected) {
